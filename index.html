@@ -1,0 +1,1958 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Solarpunk Weather</title>
+
+<!-- PWA: manifest + theme -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#3ADFC0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sol·Weather">
+<meta name="description" content="A living solarpunk weather interface powered by nature and sunlight.">
+
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@300;400;600&family=Outfit:wght@200;300;400;500&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --gold: #F2C96A; --green: #5AEA88; --teal: #3ADFC0; --rose: #F28B82;
+  --glass: rgba(8,22,12,0.48); --gbd: rgba(120,220,150,0.16);
+  --text: rgba(252,248,235,0.94); --dim: rgba(252,248,235,0.42);
+  --ff-d: 'Cormorant SC', Georgia, serif;
+  --ff-b: 'Outfit', sans-serif;
+  /* ENHANCEMENT: Environmental reactivity vars — set by JS at render time */
+  --env-brightness: 1;
+  --env-saturate: 1;
+}
+
+html { height: 100%; }
+
+body {
+  min-height: 100%;
+  font-family: var(--ff-b);
+  color: var(--text);
+  background: #071209;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-x: clip;
+  /* ENHANCEMENT: environment filter applied to full body */
+  filter: brightness(var(--env-brightness)) saturate(var(--env-saturate));
+  transition: filter 4s ease;
+}
+
+/* ── FIXED BACKGROUND LAYERS ── */
+#c-sky { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+/* ENHANCEMENT: fog mid-layer canvas — sits between sky and UI */
+#fog-canvas {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+}
+
+.grain {
+  position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: .022;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.vig {
+  position: fixed; inset: 0; z-index: 2; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 38%, rgba(0,0,0,.07) 62%, rgba(0,0,0,.30) 100%);
+}
+
+/* ENHANCEMENT: atmospheric colour tint overlay — tinted by weather condition */
+#atmos-overlay {
+  position: fixed; inset: 0; z-index: 3; pointer-events: none;
+  background: transparent;
+  transition: background 6s ease;
+}
+
+/* ── LEAVES — replaced emoji with CSS leaf shapes ── */
+.leaves { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.lf {
+  position: absolute; bottom: -60px; opacity: 0;
+  width: var(--ls, 12px); height: var(--ls, 12px);
+  animation: leafDrift var(--d) ease-in-out var(--dl) infinite;
+}
+/* ENHANCEMENT: CSS leaf shape — no emoji, clean visual */
+.lf::before {
+  content: '';
+  display: block;
+  width: 100%; height: 100%;
+  background: var(--lc, rgba(90,200,110,.55));
+  border-radius: 50% 0 50% 0;
+  transform: rotate(45deg);
+  box-shadow: 0 0 5px var(--lc, rgba(90,200,110,.25));
+}
+@keyframes leafDrift {
+  0%   { transform: translateY(0) translateX(0) rotate(0deg) scale(.4); opacity: 0; }
+  6%   { opacity: .7; }
+  50%  { transform: translateY(-55vh) translateX(var(--x1)) rotate(200deg) scale(1.1); }
+  94%  { opacity: .45; }
+  100% { transform: translateY(-110vh) translateX(var(--x2)) rotate(380deg) scale(.4); opacity: 0; }
+}
+
+.particles { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.rain-drop {
+  position: absolute; width: 1.5px; border-radius: 1px;
+  background: linear-gradient(180deg, transparent, rgba(140,210,255,.7));
+  animation: rainFall var(--rd) linear var(--rdl) infinite; opacity: 0;
+}
+@keyframes rainFall {
+  0%   { transform: translateY(-20px); opacity: 0; }
+  5%   { opacity: .7; }
+  95%  { opacity: .6; }
+  100% { transform: translateY(110vh); opacity: 0; }
+}
+
+/* ── LOADING SCREEN ── */
+#loading {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+  background: linear-gradient(155deg, #071209, #0D1F10);
+  transition: opacity .8s ease;
+}
+#loading.hidden { opacity: 0; pointer-events: none; }
+.load-icon  { font-size: 48px; animation: bob 2s ease-in-out infinite; }
+.load-title { font-family: var(--ff-d); font-size: 32px; font-weight: 300; letter-spacing: 6px; }
+.load-sub   { font-family: var(--ff-b); font-size: 10px; letter-spacing: 3px; color: var(--dim); text-transform: uppercase; }
+.load-bar   { width: 200px; height: 2px; background: rgba(255,255,255,.08); border-radius: 1px; overflow: hidden; }
+.load-fill  { height: 100%; background: linear-gradient(90deg, var(--teal), var(--green)); animation: loadProg 2s ease forwards; }
+@keyframes loadProg { to { width: 100%; } }
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+
+/* ── APP SHELL ── */
+#app {
+  position: relative; z-index: 10;
+  width: min(1100px, 100%);
+  min-height: 100vh;
+  padding: 28px 24px 60px;
+  display: flex; flex-direction: column; gap: 20px;
+  display: none;
+  transition: transform .08s linear;
+}
+
+/* ── HEADER ── */
+header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.logo {
+  font-family: var(--ff-d); font-size: 22px; font-weight: 300; letter-spacing: 5px;
+  text-shadow: 0 0 40px rgba(242,201,106,.2);
+}
+.logo span { color: var(--gold); }
+.header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.time-display { font-family: var(--ff-b); font-size: 11px; font-weight: 300; letter-spacing: 3px; color: var(--dim); text-transform: uppercase; }
+.loc-input {
+  background: var(--glass); border: 1px solid var(--gbd); border-radius: 22px;
+  padding: 8px 18px; font-family: var(--ff-b); font-size: 12px; font-weight: 300;
+  color: var(--text); letter-spacing: 1px; outline: none; width: 200px;
+  backdrop-filter: blur(14px); transition: border-color .25s, box-shadow .25s;
+}
+.loc-input::placeholder { color: var(--dim); }
+.loc-input:focus { border-color: rgba(242,201,106,.4); box-shadow: 0 0 16px rgba(242,201,106,.1); }
+.btn-icon {
+  background: var(--glass); border: 1px solid var(--gbd); border-radius: 50%;
+  width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; backdrop-filter: blur(14px); transition: all .25s; flex-shrink: 0;
+}
+.btn-icon:hover { border-color: rgba(90,234,136,.45); box-shadow: 0 0 14px rgba(90,234,136,.15); }
+.btn-icon svg { width: 16px; height: 16px; stroke: var(--green); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.unit-toggle {
+  display: flex; align-items: center; gap: 2px;
+  background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1);
+  border-radius: 20px; padding: 3px;
+}
+.unit-btn {
+  padding: 4px 12px; border-radius: 16px;
+  font-family: var(--ff-b); font-size: 10px; font-weight: 300; letter-spacing: 1.5px;
+  cursor: pointer; transition: all .2s; border: none; background: none; color: var(--dim);
+}
+.unit-btn.active { background: rgba(242,201,106,.2); color: var(--gold); }
+
+/* ── GLASS CARD ── */
+.card {
+  background: var(--glass); border: 1px solid var(--gbd); border-radius: 20px;
+  backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  padding: 22px 24px; position: relative; overflow: hidden;
+  transition: border-color .3s, box-shadow .3s, transform .3s cubic-bezier(.34,1.56,.64,1);
+}
+.card::after {
+  content: ''; position: absolute; top: 0; left: 12%; width: 76%; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(200,255,210,.16), transparent);
+}
+.card:hover {
+  border-color: rgba(242,201,106,.26);
+  box-shadow: 0 12px 48px rgba(0,0,0,.22), 0 0 28px rgba(242,201,106,.07);
+  transform: translateY(-3px);
+}
+.card-label {
+  font-family: var(--ff-b); font-size: 8px; letter-spacing: 3.5px; text-transform: uppercase;
+  color: rgba(242,201,106,.58); margin-bottom: 10px;
+}
+
+/* ── TOP ROW GRID ── */
+.top-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 320px;
+  grid-template-rows: auto auto;
+  gap: 18px;
+}
+/* ── HERO CARD ── */
+.card-hero { grid-column: 1 / 3; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 18px; }
+.card-uv   { grid-column: 3; grid-row: 1; }
+.card-sun  { grid-column: 3; grid-row: 2; }
+.hero-main { display: flex; justify-content: space-between; align-items: flex-start; }
+
+/* ENHANCEMENT: condition icon now uses SVG via .cond-icon wrapper */
+.cond-icon {
+  width: 76px; height: 76px; line-height: 1; flex-shrink: 0;
+  filter: drop-shadow(0 4px 22px rgba(242,201,106,.28));
+  animation: bob 4s ease-in-out infinite;
+}
+
+.temp-block { text-align: right; }
+.temp-val {
+  font-family: var(--ff-d); font-size: 90px; font-weight: 300; line-height: .88;
+  text-shadow: 0 0 60px rgba(242,201,106,.14);
+}
+.temp-unit { font-family: var(--ff-b); font-size: 20px; font-weight: 200; color: var(--dim); vertical-align: super; }
+.feels { font-family: var(--ff-b); font-size: 11px; color: var(--dim); letter-spacing: .8px; margin-top: 6px; }
+.cond-name  { font-family: var(--ff-d); font-size: 30px; font-weight: 300; letter-spacing: 3px; }
+.loc-name   { font-family: var(--ff-b); font-size: 10px; font-weight: 300; letter-spacing: 2px; color: var(--dim); text-transform: uppercase; margin-top: 2px; }
+.hero-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.stat {
+  padding: 10px 12px; background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
+  /* ENHANCEMENT: micro-interaction — smooth scale lift */
+  transition: transform .2s cubic-bezier(.34,1.56,.64,1), background .2s, border-color .2s;
+}
+/* ENHANCEMENT: stat hover lifts and brightens */
+.stat:hover {
+  transform: translateY(-2px) scale(1.02);
+  background: rgba(90,234,136,.06);
+  border-color: rgba(90,234,136,.18);
+}
+.stat-lbl  { font-family: var(--ff-b); font-size: 7.5px; letter-spacing: 2px; text-transform: uppercase; color: var(--dim); margin-bottom: 3px; }
+.stat-val  { font-family: var(--ff-d); font-size: 20px; font-weight: 300; line-height: 1; }
+.stat-unit { font-family: var(--ff-b); font-size: 9px; color: var(--dim); margin-top: 1px; }
+
+/* ── UV CARD ── */
+.card-uv { display: flex; flex-direction: column; align-items: center; gap: 10px; justify-content: center; }
+.uv-ring  { position: relative; width: 96px; height: 96px; }
+.uv-ring svg { transform: rotate(-90deg); }
+.uv-val   {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--ff-d); font-size: 30px; font-weight: 300;
+}
+.uv-lbl   { font-family: var(--ff-b); font-size: 10px; letter-spacing: 1px; }
+.mini-bar { width: 100%; height: 3px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+.mini-fill { height: 100%; border-radius: 2px; transition: width 1.2s ease; }
+.fill-gold  { background: linear-gradient(90deg,var(--teal),var(--gold));   box-shadow: 0 0 8px rgba(242,201,106,.4); }
+.fill-blue  { background: linear-gradient(90deg,#4090E0,var(--teal));       box-shadow: 0 0 8px rgba(64,144,224,.4); }
+.fill-green { background: linear-gradient(90deg,var(--teal),var(--green));  box-shadow: 0 0 8px rgba(90,234,136,.4); }
+
+/* ── SUN CARD ── */
+.card-sun { display: flex; flex-direction: column; gap: 10px; }
+.sun-times-row { display: flex; justify-content: space-between; }
+.sun-t { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.sun-t-icon { width: 24px; height: 24px; } /* ENHANCEMENT: SVG icon size */
+.sun-t-val  { font-family: var(--ff-d); font-size: 15px; }
+.sun-t-lbl  { font-family: var(--ff-b); font-size: 7.5px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--dim); }
+.sun-arc { position: relative; height: 8px; background: rgba(255,255,255,.08); border-radius: 4px; overflow: visible; }
+.sun-fill { height: 100%; background: linear-gradient(90deg,#FF6B30,#FFD060); border-radius: 4px; box-shadow: 0 0 10px rgba(242,201,106,.4); transition: width 1s ease; }
+.sun-dot  {
+  position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--gold); transform: translate(-50%,-50%);
+  box-shadow: 0 0 14px rgba(242,201,106,.7); transition: left 1s ease;
+}
+.day-len { font-family: var(--ff-b); font-size: 10px; color: rgba(242,201,106,.65); text-align: center; }
+
+/* ── HOURLY STRIP ── */
+.hourly-scroll { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.hourly-scroll::-webkit-scrollbar { display: none; }
+.hr {
+  flex: 0 0 auto; min-width: 68px;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 12px 10px; background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
+  /* ENHANCEMENT: smooth micro-interaction */
+  transition: transform .2s cubic-bezier(.34,1.56,.64,1), background .2s, border-color .2s;
+}
+/* ENHANCEMENT: hourly item lift + green accent on hover */
+.hr:hover {
+  background: rgba(90,234,136,.07);
+  border-color: rgba(90,234,136,.22);
+  transform: translateY(-3px) scale(1.04);
+}
+.hr-time { font-family: var(--ff-b); font-size: 8px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--dim); }
+.hr-icon { width: 22px; height: 22px; } /* ENHANCEMENT: SVG icon container */
+.hr-temp { font-family: var(--ff-d); font-size: 16px; font-weight: 300; }
+.hr-prec { font-family: var(--ff-b); font-size: 8px; color: rgba(90,200,255,.75); min-height: 11px; }
+
+/* ── 7-DAY FORECAST ── */
+.forecast-grid { display: grid; grid-template-columns: repeat(7,1fr); gap: 10px; }
+.fc {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 14px 6px; background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.06); border-radius: 14px;
+  /* ENHANCEMENT: micro-interaction */
+  transition: transform .22s cubic-bezier(.34,1.56,.64,1), background .2s, border-color .2s;
+}
+/* ENHANCEMENT: forecast card gold accent hover */
+.fc:hover {
+  background: rgba(242,201,106,.06);
+  border-color: rgba(242,201,106,.22);
+  transform: translateY(-3px) scale(1.04);
+}
+.fc-day  { font-family: var(--ff-b); font-size: 8px; letter-spacing: 2px; text-transform: uppercase; color: var(--dim); }
+.fc-icon { width: 26px; height: 26px; } /* ENHANCEMENT: SVG icon container */
+.fc-hi   { font-family: var(--ff-d); font-size: 18px; font-weight: 300; }
+.fc-lo   { font-family: var(--ff-b); font-size: 10px; color: var(--dim); }
+.fc-bar  { width: 100%; height: 3px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
+.fc-fill { height: 100%; background: linear-gradient(90deg,var(--teal),var(--green)); box-shadow: 0 0 6px rgba(90,234,136,.4); border-radius: 2px; }
+
+/* ── DETAILS GRID ── */
+.details-row { display: grid; grid-template-columns: repeat(4,1fr); gap: 18px; }
+.detail-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px;
+  /* ENHANCEMENT: detail cards get the same lift */
+  transition: transform .25s cubic-bezier(.34,1.56,.64,1);
+}
+.detail-card:hover { transform: translateY(-3px); }
+.detail-icon { width: 32px; height: 32px; margin-bottom: 2px; } /* ENHANCEMENT: SVG container */
+.detail-val  { font-family: var(--ff-d); font-size: 26px; font-weight: 300; }
+.detail-lbl  { font-family: var(--ff-b); font-size: 8px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--dim); }
+.detail-sub  { font-family: var(--ff-b); font-size: 9px; color: var(--dim); }
+
+/* ── COMPASS ── */
+.compass-wrap { display: flex; justify-content: center; margin: 4px 0; }
+.compass { position: relative; width: 82px; height: 82px; }
+.compass-dir {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--ff-d); font-size: 15px; font-weight: 400;
+}
+
+/* ── STATUS BAR ── */
+.status-bar {
+  text-align: center; font-family: var(--ff-b); font-size: 10px;
+  letter-spacing: 2px; text-transform: uppercase; color: var(--dim);
+  padding: 8px; animation: breathe 4s ease infinite;
+}
+@keyframes breathe { 0%,100%{opacity:.42} 50%{opacity:.15} }
+
+/* ENHANCEMENT: Solarpunk philosophy quote — subtle rotating text */
+#sp-quote {
+  text-align: center;
+  font-family: var(--ff-d); font-size: 12px; font-weight: 300;
+  letter-spacing: 3px; color: rgba(242,201,106,.32);
+  padding: 4px 0 12px;
+  transition: opacity .8s ease;
+  font-style: italic;
+}
+
+/* ── SEARCH PROMPT ── */
+.search-prompt {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 50vh; gap: 20px; text-align: center; padding: 40px;
+}
+
+/* ── FADE IN ── */
+.fi { opacity: 0; animation: fadeUp .7s ease forwards; }
+.fi:nth-child(1){animation-delay:.05s} .fi:nth-child(2){animation-delay:.12s}
+.fi:nth-child(3){animation-delay:.19s} .fi:nth-child(4){animation-delay:.26s}
+.fi:nth-child(5){animation-delay:.33s} .fi:nth-child(6){animation-delay:.40s}
+@keyframes fadeUp { from{opacity:0;transform:translateY(14px)} to{opacity:1;transform:translateY(0)} }
+
+/* ── RESPONSIVE ── */
+@media (max-width:920px) {
+  .top-row { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto; }
+  .card-hero { grid-column: 1 / -1; grid-row: 1; }
+  .card-uv   { grid-column: 1;      grid-row: 2; }
+  .card-sun  { grid-column: 2;      grid-row: 2; }
+  .details-row { grid-template-columns: repeat(2,1fr); }
+  .forecast-grid { grid-template-columns: repeat(4,1fr); }
+}
+@media (max-width:600px) {
+  .top-row { grid-template-columns: 1fr; }
+  .card-hero { grid-column: 1; grid-row: 1; }
+  .card-uv   { grid-column: 1; grid-row: 2; }
+  .card-sun  { grid-column: 1; grid-row: 3; }
+  .hero-stats { grid-template-columns: repeat(2,1fr); }
+  .details-row { grid-template-columns: repeat(2,1fr); }
+  .forecast-grid { grid-template-columns: repeat(4,1fr); }
+  .temp-val { font-size: 68px; }
+  #app { padding: 18px 14px 48px; }
+}
+
+/* ════════════════════════════════════════════════════
+   ENHANCEMENT: BREATHING ENERGY GLOW on cards
+   ════════════════════════════════════════════════════ */
+@keyframes cardBreath {
+  0%,100% { box-shadow: 0 0 0px rgba(90,234,136,0),    0 2px 12px rgba(0,0,0,.18); opacity: 1; }
+  50%     { box-shadow: 0 0 18px rgba(90,234,136,.07), 0 2px 20px rgba(0,0,0,.22),
+                        0 0 40px rgba(242,201,106,.04); opacity: 1; }
+}
+.card { animation: cardBreath 6s ease-in-out infinite; }
+.card:nth-child(2) { animation-delay: -1.5s; }
+.card:nth-child(3) { animation-delay: -3s;   }
+.card:nth-child(4) { animation-delay: -4.5s; }
+
+/* ════════════════════════════════════════════════════
+   ENHANCEMENT: ENERGY FLOW OVERLAY
+   Opacity + speed now driven by JS (sunPct)
+   ════════════════════════════════════════════════════ */
+#energy-flow {
+  position: fixed; inset: 0; z-index: 3; pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 0%, transparent 35%,
+    rgba(242,201,106,.022) 46%,
+    rgba(90,234,136,.014) 52%,
+    transparent 62%, transparent 100%
+  );
+  background-size: 300% 300%;
+  animation: energySweep 14s ease-in-out infinite;
+  transition: opacity 6s ease;
+}
+@keyframes energySweep {
+  0%   { background-position: 0% 0%; }
+  50%  { background-position: 100% 100%; }
+  100% { background-position: 0% 0%; }
+}
+
+/* ════════════════════════════════════════════════════
+   ENHANCEMENT: CLICK-TO-GROW EFFECT
+   ════════════════════════════════════════════════════ */
+.grow-ring {
+  position: fixed; pointer-events: none; z-index: 999;
+  border-radius: 50%; transform: translate(-50%, -50%) scale(0);
+  animation: growRing .8s cubic-bezier(.2,.8,.4,1) forwards;
+}
+@keyframes growRing {
+  0%   { transform: translate(-50%,-50%) scale(0);  opacity: .9; }
+  60%  { opacity: .5; }
+  100% { transform: translate(-50%,-50%) scale(1);  opacity: 0;  }
+}
+.grow-petal {
+  position: fixed; pointer-events: none; z-index: 999;
+  font-size: 0; width: 8px; height: 8px; border-radius: 50% 0 50% 0;
+}
+
+/* ════════════════════════════════════════════════════
+   PWA: OFFLINE BANNER
+   Appears at top when network is unavailable
+   ════════════════════════════════════════════════════ */
+#offline-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 150;
+  background: rgba(242,130,80,.18); border-bottom: 1px solid rgba(242,130,80,.35);
+  backdrop-filter: blur(14px);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 9px 16px;
+  font-family: var(--ff-b); font-size: 10px; letter-spacing: 2px;
+  text-transform: uppercase; color: rgba(255,200,160,.88);
+  transform: translateY(-100%); transition: transform .35s cubic-bezier(.34,1.2,.64,1);
+}
+#offline-banner.show { transform: translateY(0); }
+#offline-banner svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+/* ════════════════════════════════════════════════════
+   PWA: SAVED LOCATIONS ROW
+   Pill chips below the header search bar
+   ════════════════════════════════════════════════════ */
+#saved-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  min-height: 0; overflow: hidden;
+  transition: all .3s ease;
+}
+.loc-pill {
+  display: flex; align-items: center; gap: 5px;
+  background: var(--glass); border: 1px solid var(--gbd); border-radius: 20px;
+  padding: 5px 12px 5px 10px;
+  font-family: var(--ff-b); font-size: 10px; font-weight: 300;
+  letter-spacing: .5px; color: var(--text); cursor: pointer;
+  transition: all .2s; white-space: nowrap; backdrop-filter: blur(14px);
+}
+.loc-pill:hover { border-color: rgba(90,234,136,.4); background: rgba(90,234,136,.08); }
+.loc-pill.active { border-color: rgba(90,234,136,.55); background: rgba(90,234,136,.12); color: var(--green); }
+.loc-pill-del {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: rgba(255,255,255,.08); border: none; cursor: pointer;
+  color: var(--dim); font-size: 9px; line-height: 14px; text-align: center;
+  transition: background .18s, color .18s; flex-shrink: 0; padding: 0;
+}
+.loc-pill-del:hover { background: rgba(242,130,80,.28); color: rgba(255,160,130,.9); }
+.btn-save-loc {
+  display: flex; align-items: center; gap: 5px;
+  background: none; border: 1px dashed rgba(242,201,106,.28); border-radius: 20px;
+  padding: 5px 12px; font-family: var(--ff-b); font-size: 10px; font-weight: 300;
+  letter-spacing: .5px; color: rgba(242,201,106,.55); cursor: pointer;
+  transition: all .2s;
+}
+.btn-save-loc:hover { border-color: rgba(242,201,106,.6); color: var(--gold); background: rgba(242,201,106,.07); }
+
+/* ════════════════════════════════════════════════════
+   PWA: INSTALL BUTTON
+   Subtle pill in header-right
+   ════════════════════════════════════════════════════ */
+#btn-install {
+  display: none; /* shown when installable */
+  align-items: center; gap: 6px;
+  background: rgba(90,234,136,.10); border: 1px solid rgba(90,234,136,.28);
+  border-radius: 20px; padding: 5px 14px;
+  font-family: var(--ff-b); font-size: 10px; font-weight: 300; letter-spacing: 1px;
+  color: var(--green); cursor: pointer; transition: all .25s; white-space: nowrap;
+}
+#btn-install.visible { display: flex; }
+#btn-install:hover { background: rgba(90,234,136,.18); border-color: rgba(90,234,136,.55); }
+
+/* ════════════════════════════════════════════════════
+   PWA: INSIGHTS CARD
+   Smart weather insight banner
+   ════════════════════════════════════════════════════ */
+.insights-card {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--glass); border: 1px solid var(--gbd); border-radius: 16px;
+  padding: 14px 20px; backdrop-filter: blur(16px);
+  animation: fadeUp .7s ease both;
+}
+.insights-icon { font-size: 0; width: 36px; height: 36px; flex-shrink: 0; }
+.insights-body { display: flex; flex-direction: column; gap: 2px; }
+.insights-label {
+  font-family: var(--ff-b); font-size: 8px; letter-spacing: 3px;
+  text-transform: uppercase; color: rgba(242,201,106,.58);
+}
+.insights-text {
+  font-family: var(--ff-d); font-size: 16px; font-weight: 300;
+  letter-spacing: 1px; color: var(--text);
+}
+.insights-sub {
+  font-family: var(--ff-b); font-size: 9.5px; color: var(--dim); margin-top: 1px;
+}
+
+/* ════════════════════════════════════════════════════
+   PWA: SKELETON LOADERS
+   Shimmer placeholders while fetching
+   ════════════════════════════════════════════════════ */
+.skeleton-wrap {
+  display: flex; flex-direction: column; gap: 18px;
+  width: 100%; animation: fadeUp .4s ease both;
+}
+.skel {
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06);
+  border-radius: 20px; overflow: hidden; position: relative;
+}
+.skel::after {
+  content: '';
+  position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,.04) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+@keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+.skel-hero  { height: 260px; }
+.skel-strip { height: 120px; }
+.skel-grid  { display: grid; grid-template-columns: repeat(4,1fr); gap: 18px; }
+.skel-cell  { height: 160px; border-radius: 20px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06); position: relative; overflow: hidden; }
+.skel-cell::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg,transparent,rgba(255,255,255,.04),transparent); background-size: 200% 100%; animation: shimmer 1.8s ease-in-out infinite; }
+
+/* ════════════════════════════════════════════════════
+   PWA: ERROR CARD
+   Styled glassmorphism error display with retry
+   ════════════════════════════════════════════════════ */
+.error-card {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  background: var(--glass); border: 1px solid rgba(242,130,80,.25); border-radius: 20px;
+  padding: 36px 28px; text-align: center; backdrop-filter: blur(16px);
+  animation: fadeUp .6s ease both;
+}
+.error-card svg { opacity: .7; }
+.error-title {
+  font-family: var(--ff-d); font-size: 20px; font-weight: 300;
+  letter-spacing: 2px; color: rgba(255,200,160,.9);
+}
+.error-msg { font-family: var(--ff-b); font-size: 11px; color: var(--dim); letter-spacing: .5px; }
+.btn-retry {
+  background: rgba(242,130,80,.12); border: 1px solid rgba(242,130,80,.30);
+  border-radius: 20px; padding: 8px 22px;
+  font-family: var(--ff-b); font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+  color: rgba(255,200,160,.85); cursor: pointer; transition: all .22s; margin-top: 4px;
+}
+.btn-retry:hover { background: rgba(242,130,80,.22); border-color: rgba(242,130,80,.55); }
+
+/* ════════════════════════════════════════════════════
+   PWA: STATUS PILL (online / offline / syncing)
+   ════════════════════════════════════════════════════ */
+#sync-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--green); flex-shrink: 0; display: inline-block;
+  box-shadow: 0 0 8px rgba(90,234,136,.6);
+  transition: background .4s, box-shadow .4s;
+}
+#sync-dot.syncing { animation: syncPulse 1s ease infinite; }
+#sync-dot.offline { background: rgba(242,130,80,.8); box-shadow: 0 0 8px rgba(242,130,80,.4); animation: none; }
+@keyframes syncPulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.7)} }
+
+.status-row {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-family: var(--ff-b); font-size: 10px; letter-spacing: 2px;
+  text-transform: uppercase; color: var(--dim); animation: breathe 4s ease infinite;
+}
+
+/* ════════════════════════════════════════════════════
+   PWA: GEO PROMPT (first visit)
+   ════════════════════════════════════════════════════ */
+#geo-prompt {
+  position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+  z-index: 120; max-width: 420px; width: calc(100% - 32px);
+  background: rgba(8,22,14,.88); border: 1px solid rgba(90,234,136,.28);
+  border-radius: 18px; padding: 18px 20px; backdrop-filter: blur(20px);
+  display: flex; flex-direction: column; gap: 12px;
+  animation: slideUp .45s cubic-bezier(.34,1.56,.64,1) both;
+}
+@keyframes slideUp { from{opacity:0;transform:translateX(-50%) translateY(24px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }
+.geo-prompt-title { font-family: var(--ff-d); font-size: 15px; letter-spacing: 2px; color: var(--text); }
+.geo-prompt-sub   { font-family: var(--ff-b); font-size: 10px; color: var(--dim); letter-spacing: .5px; }
+.geo-prompt-btns  { display: flex; gap: 10px; }
+.btn-geo-yes, .btn-geo-no {
+  flex: 1; border-radius: 12px; padding: 8px 14px;
+  font-family: var(--ff-b); font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase;
+  cursor: pointer; transition: all .2s; border: 1px solid;
+}
+.btn-geo-yes { background: rgba(90,234,136,.15); border-color: rgba(90,234,136,.35); color: var(--green); }
+.btn-geo-yes:hover { background: rgba(90,234,136,.25); }
+.btn-geo-no  { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.12); color: var(--dim); }
+.btn-geo-no:hover { background: rgba(255,255,255,.09); }
+</style>
+</head>
+<body>
+
+<!-- Fixed background layers -->
+<canvas id="c-sky"></canvas>
+<!-- ENHANCEMENT: fog/haze mid-layer -->
+<canvas id="fog-canvas"></canvas>
+<div class="grain"></div>
+<div class="vig"></div>
+<!-- ENHANCEMENT: atmospheric colour tint overlay -->
+<div id="atmos-overlay"></div>
+<!-- ENHANCEMENT: energy flow — opacity driven by sun position -->
+<div id="energy-flow"></div>
+<div class="leaves" id="leaves"></div>
+<div class="particles" id="particles"></div>
+
+<!-- PWA: Offline banner (shown when navigator.onLine is false) -->
+<div id="offline-banner">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <line x1="1" y1="1" x2="23" y2="23"/>
+    <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/>
+    <path d="M10.71 5.05A16 16 0 0 1 22.56 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/>
+    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/>
+  </svg>
+  Offline — showing last update
+</div>
+
+<!-- PWA: First-visit geo prompt -->
+<div id="geo-prompt" style="display:none">
+  <div class="geo-prompt-title">Use your location?</div>
+  <div class="geo-prompt-sub">Get live weather for where you are right now. Your location is never stored on any server.</div>
+  <div class="geo-prompt-btns">
+    <button class="btn-geo-yes" onclick="geoPromptAccept()">Use My Location</button>
+    <button class="btn-geo-no"  onclick="geoPromptDecline()">Search Instead</button>
+  </div>
+</div>
+
+<!-- Loading screen -->
+<div id="loading">
+  <div class="load-icon">🌿</div>
+  <div class="load-title">Solarpunk Weather</div>
+  <div class="load-sub">Reading the atmosphere</div>
+  <div class="load-bar"><div class="load-fill"></div></div>
+</div>
+
+<div id="app">
+  <header class="fi">
+    <div class="logo">Sol<span>·</span>Weather</div>
+    <div class="header-right">
+      <div class="unit-toggle">
+        <button class="unit-btn active" id="btn-c" onclick="setUnit('C')">°C</button>
+        <button class="unit-btn"        id="btn-f" onclick="setUnit('F')">°F</button>
+      </div>
+      <input class="loc-input" id="loc-input" placeholder="Search city…" onkeydown="if(event.key==='Enter')doSearch()">
+      <button class="btn-icon" onclick="doGeo()" title="My location">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="9"/></svg>
+      </button>
+      <!-- PWA: Install app button — visible only when browser offers install -->
+      <button id="btn-install" onclick="triggerInstall()" title="Install app">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Install
+      </button>
+      <div class="time-display" id="clock">--:-- --</div>
+    </div>
+  </header>
+
+  <!-- PWA: Saved locations row — rendered by JS from localStorage -->
+  <div id="saved-row"></div>
+
+  <div id="content"></div>
+
+  <!-- ENHANCEMENT: Solarpunk philosophy quote — rotates every 8s -->
+  <div id="sp-quote"></div>
+
+  <!-- PWA: Enhanced status row with sync indicator -->
+  <div class="status-row">
+    <span id="sync-dot"></span>
+    <span id="status">Connecting…</span>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//   SOLARPUNK WEATHER — Enhanced Living Interface
+// ═══════════════════════════════════════════════════
+
+// ════════════════════════════════════════════════════
+// PWA: Service worker registration is skipped here
+// because this app runs as a single HTML file.
+// Offline support is handled entirely via localStorage
+// in fetchW() — no SW needed for that functionality.
+// To add a full SW when self-hosting, register
+// service-worker.js from your own server instead.
+// ════════════════════════════════════════════════════
+
+// ════════════════════════════════════════════════════
+// PWA: STORAGE MANAGER
+// Centralised localStorage wrapper for all persistence
+// ════════════════════════════════════════════════════
+const Store = {
+  get: (key, fallback=null) => {
+    try { const v=localStorage.getItem(key); return v!==null ? JSON.parse(v) : fallback; } catch { return fallback; }
+  },
+  set: (key, val) => {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  },
+  del: (key) => { try { localStorage.removeItem(key); } catch {} },
+};
+
+// ════════════════════════════════════════════════════
+// PWA: SETTINGS PERSISTENCE
+// Unit preference loaded on startup, saved on change
+// ════════════════════════════════════════════════════
+// (unit var is declared later; we apply after DOM ready via initSettings())
+function initSettings() {
+  const saved = Store.get('spw_unit', 'C');
+  unit = saved;
+  document.getElementById('btn-c').classList.toggle('active', saved==='C');
+  document.getElementById('btn-f').classList.toggle('active', saved==='F');
+}
+
+// ════════════════════════════════════════════════════
+// PWA: SAVED LOCATIONS SYSTEM
+// Stores [{name, lat, lon}] in localStorage
+// ════════════════════════════════════════════════════
+let activePillName = null; // tracks which pill is highlighted
+
+function getSavedLocs() { return Store.get('spw_locs', []); }
+
+function saveLoc(name, lat, lon) {
+  const locs = getSavedLocs();
+  if (locs.find(l => l.name === name)) return; // already saved
+  locs.push({name, lat, lon});
+  Store.set('spw_locs', locs);
+  renderSavedRow();
+}
+
+function deleteLoc(name) {
+  const locs = getSavedLocs().filter(l => l.name !== name);
+  Store.set('spw_locs', locs);
+  if (activePillName === name) activePillName = null;
+  renderSavedRow();
+}
+
+function renderSavedRow() {
+  const row  = document.getElementById('saved-row');
+  const locs = getSavedLocs();
+  if (!row) return;
+
+  let html = '';
+
+  // "Save current location" button — only when there's a loaded location
+  if (weatherData && curLat != null) {
+    const already = locs.find(l => l.name === weatherData.locationName);
+    if (!already) {
+      html += `<button class="btn-save-loc" onclick="saveCurrentLoc()">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        Save location
+      </button>`;
+    }
+  }
+
+  // Saved location pills
+  locs.forEach(loc => {
+    const active = activePillName === loc.name ? ' active' : '';
+    html += `<div class="loc-pill${active}" onclick="switchToLoc('${loc.name}',${loc.lat},${loc.lon})">
+      ${loc.name}
+      <button class="loc-pill-del" onclick="event.stopPropagation();deleteLoc('${loc.name}')" title="Remove">×</button>
+    </div>`;
+  });
+
+  row.innerHTML = html;
+}
+
+function saveCurrentLoc() {
+  if (!weatherData || curLat==null) return;
+  saveLoc(weatherData.locationName, curLat, curLon);
+  activePillName = weatherData.locationName;
+  renderSavedRow();
+  setStatus('⭐ Location saved');
+}
+
+async function switchToLoc(name, lat, lon) {
+  activePillName = name;
+  renderSavedRow();
+  curLat=lat; curLon=lon;
+  showSkeleton();
+  try {
+    const data = await fetchW(lat, lon, name);
+    weatherData=data;
+    Store.set('spw_cache', { data, ts: Date.now(), name });
+    render(data);
+  } catch {
+    showError('Could not load weather', 'Network error — check your connection', ()=>switchToLoc(name,lat,lon));
+  }
+}
+
+// ════════════════════════════════════════════════════
+// PWA: OFFLINE CACHE
+// Saves last successful API response; loads if network fails
+// ════════════════════════════════════════════════════
+function cacheWeather(data) {
+  Store.set('spw_cache', { data, ts: Date.now(), name: data.locationName });
+}
+
+function loadCachedWeather() {
+  return Store.get('spw_cache', null);
+}
+
+// ════════════════════════════════════════════════════
+// PWA: ONLINE / OFFLINE DETECTION
+// ════════════════════════════════════════════════════
+function updateOnlineStatus() {
+  const dot    = document.getElementById('sync-dot');
+  const banner = document.getElementById('offline-banner');
+  if (!navigator.onLine) {
+    dot?.classList.add('offline');
+    banner?.classList.add('show');
+  } else {
+    dot?.classList.remove('offline');
+    banner?.classList.remove('show');
+  }
+}
+window.addEventListener('online',  updateOnlineStatus);
+window.addEventListener('offline', updateOnlineStatus);
+
+// ════════════════════════════════════════════════════
+// PWA: LAST UPDATED — "X minutes ago" display
+// ════════════════════════════════════════════════════
+let lastFetchTs = null;
+
+function startLastUpdatedTick() {
+  setInterval(() => {
+    if (!lastFetchTs) return;
+    const mins = Math.floor((Date.now() - lastFetchTs) / 60000);
+    const str  = mins === 0 ? 'Just updated' : `Updated ${mins}m ago`;
+    const dot  = document.getElementById('sync-dot');
+    if (dot && !dot.classList.contains('offline') && !dot.classList.contains('syncing')) {
+      setStatus(str);
+    }
+  }, 60000);
+}
+
+// ════════════════════════════════════════════════════
+// PWA: SKELETON LOADERS
+// Show while fetching a new location
+// ════════════════════════════════════════════════════
+function showSkeleton() {
+  document.getElementById('content').innerHTML = `
+    <div class="skeleton-wrap">
+      <div class="top-row" style="margin-bottom:0">
+        <div class="skel skel-hero" style="grid-column:1/3;grid-row:1/3"></div>
+        <div class="skel" style="height:180px;grid-column:3;grid-row:1"></div>
+        <div class="skel" style="height:180px;grid-column:3;grid-row:2"></div>
+      </div>
+      <div class="skel skel-strip"></div>
+      <div class="skel skel-strip"></div>
+      <div class="skel-grid">
+        <div class="skel-cell"></div><div class="skel-cell"></div>
+        <div class="skel-cell"></div><div class="skel-cell"></div>
+      </div>
+    </div>`;
+}
+
+// ════════════════════════════════════════════════════
+// PWA: ERROR CARD
+// Styled error with retry button, replaces plain text
+// ════════════════════════════════════════════════════
+function showError(title, msg, retryFn) {
+  const retryId = 'err-retry-' + Date.now();
+  document.getElementById('content').innerHTML = `
+    <div class="error-card">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(242,130,80,.7)" stroke-width="1.5" stroke-linecap="round">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <div class="error-title">${title}</div>
+      <div class="error-msg">${msg}</div>
+      ${retryFn ? `<button class="btn-retry" id="${retryId}">Try Again</button>` : ''}
+    </div>`;
+  if (retryFn) {
+    document.getElementById(retryId)?.addEventListener('click', retryFn);
+  }
+}
+
+// ════════════════════════════════════════════════════
+// PWA: SMART WEATHER INSIGHTS
+// Generates a contextual recommendation card from data
+// ════════════════════════════════════════════════════
+function buildInsight(data, sunPct) {
+  const c    = data.current;
+  const day  = data.daily;
+  const hr   = data.hourly;
+  const code = c.weather_code;
+  const uv   = day.uv_index_max[0] || 0;
+  const wind = c.wind_speed_10m || 0;
+  const rain = day.precipitation_sum[0] || 0;
+  const now  = new Date();
+  const hourOfDay = now.getHours();
+
+  // Find if rain is expected in the next 6 hours
+  const hiIdx = hr.time.findIndex(t => {
+    const d=new Date(t); return d.getHours()===hourOfDay && d.toDateString()===now.toDateString();
+  });
+  const next6Precip = hiIdx>=0 ? hr.precipitation_probability.slice(hiIdx, hiIdx+6) : [];
+  const rainComingPct = next6Precip.length ? Math.max(...next6Precip) : 0;
+
+  // Insight decision tree — priority order
+  let icon, label, text, sub;
+
+  if ([95,99].includes(code)) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><path d="M5 16 Q5 8 12 8 Q15 2 21 4 Q27 4 27 11 Q33 11 33 17 Q33 23 27 23 H8 Q2 23 2 17 Z" fill="rgba(90,100,120,.8)"/><path d="M16 24 L11 33 L17 30 L15 39 L24 26 L18 29Z" fill="rgba(255,222,50,.9)"/></svg>`;
+    label = 'Weather Alert';
+    text  = 'Thunderstorm conditions';
+    sub   = 'Stay indoors and avoid open areas';
+  } else if ([71,73,75].includes(code)) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><path d="M5 16 Q5 8 12 8 Q15 2 21 4 Q27 4 27 11 Q33 11 33 17 Q33 23 27 23 H8 Q2 23 2 17 Z" fill="rgba(195,218,238,.75)"/><g fill="rgba(210,235,255,.9)"><circle cx="10" cy="28" r="2.5"/><circle cx="18" cy="31" r="2.5"/><circle cx="26" cy="28" r="2.5"/></g></svg>`;
+    label = 'Winter Conditions';
+    text  = 'Snow on the way';
+    sub   = 'Dress warmly — roads may be slippery';
+  } else if (uv >= 8) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="8" fill="rgba(242,201,106,.9)"/><g stroke="rgba(242,201,106,.7)" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="4" x2="18" y2="9"/><line x1="18" y1="27" x2="18" y2="32"/><line x1="4" y1="18" x2="9" y2="18"/><line x1="27" y1="18" x2="32" y2="18"/></g><circle cx="18" cy="18" r="5" fill="rgba(255,245,190,.9)"/></svg>`;
+    label = 'High UV Alert';
+    text  = `UV Index ${uv.toFixed(0)} — very high`;
+    sub   = 'Wear sunscreen and protective clothing';
+  } else if (rainComingPct > 60) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><path d="M5 14 Q5 7 11 7 Q14 2 20 3 Q26 3 26 9 Q31 9 31 14 Q31 19 26 19 H7 Q2 19 2 14 Z" fill="rgba(130,160,195,.78)"/><g stroke="rgba(100,160,220,.85)" stroke-width="2" stroke-linecap="round"><line x1="10" y1="24" x2="8" y2="30"/><line x1="18" y1="24" x2="16" y2="30"/><line x1="26" y1="24" x2="24" y2="30"/></g></svg>`;
+    label = 'Rain Expected';
+    text  = `${rainComingPct}% chance of rain soon`;
+    sub   = 'Bring an umbrella if heading out';
+  } else if (wind > 40) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><path d="M2 12 Q10 7 17 12 Q21 14 24 12 Q27 10 24 7 Q21 4 18 7" stroke="rgba(90,234,136,.8)" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M2 18 Q9 14 16 18 Q20 20 23 19 Q27 18 26 15" stroke="rgba(90,234,136,.55)" stroke-width="2.5" stroke-linecap="round" fill="none"/><path d="M2 24 Q8 20 14 24 Q17 25 21 24" stroke="rgba(90,234,136,.32)" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>`;
+    label = 'Strong Winds';
+    text  = `Wind at ${Math.round(wind)} km/h`;
+    sub   = 'Secure loose outdoor items';
+  } else if (sunPct > 0.15 && sunPct < 0.85 && [0,1].includes(code) && uv >= 3) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="8" fill="rgba(242,201,106,.9)"/><g stroke="rgba(242,201,106,.7)" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="4" x2="18" y2="9"/><line x1="18" y1="27" x2="18" y2="32"/><line x1="4" y1="18" x2="9" y2="18"/><line x1="27" y1="18" x2="32" y2="18"/><line x1="8" y1="8" x2="11" y2="11"/><line x1="25" y1="25" x2="28" y2="28"/></g><circle cx="18" cy="18" r="5" fill="rgba(255,245,190,.9)"/></svg>`;
+    label = 'Good Conditions';
+    text  = 'Great time to go outside';
+    sub   = `Clear skies · ${uv.toFixed(0) < 3 ? 'Low UV' : 'Apply sunscreen'}`;
+  } else if ([45,48].includes(code)) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><g stroke="rgba(175,200,218,.65)" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="13" x2="31" y2="13"/><line x1="7" y1="19" x2="29" y2="19"/><line x1="5" y1="25" x2="31" y2="25"/></g></svg>`;
+    label = 'Low Visibility';
+    text  = 'Fog in the area';
+    sub   = 'Take extra care when driving';
+  } else if (c.relative_humidity_2m < 25) {
+    icon = `<svg viewBox="0 0 36 36" fill="none"><path d="M18 4 Q24 13 24 20 Q24 27 18 27 Q12 27 12 20 Q12 13 18 4Z" fill="rgba(242,201,106,.55)" stroke="rgba(242,201,106,.7)" stroke-width="1"/></svg>`;
+    label = 'Very Dry Air';
+    text  = `Humidity at ${c.relative_humidity_2m}%`;
+    sub   = 'Stay hydrated — consider a humidifier';
+  } else {
+    // Generic pleasant day
+    const greetings = ['A pleasant day ahead','Enjoy the day','Calm conditions today'];
+    const g = greetings[Math.floor(Date.now()/86400000) % greetings.length];
+    icon = `<svg viewBox="0 0 36 36" fill="none"><path d="M18 4 Q26 10 26 18 Q26 26 18 30 Q10 26 10 18 Q10 10 18 4Z" fill="rgba(90,234,136,.45)" stroke="rgba(90,234,136,.6)" stroke-width="1"/><ellipse cx="18" cy="18" rx="6" ry="9" fill="rgba(58,223,192,.2)" transform="rotate(60 18 18)"/></svg>`;
+    label = 'Today\'s Outlook';
+    text  = g;
+    sub   = `${wmoLabel(code)} · ${disp(c.temperature_2m)}${sym()}`;
+  }
+
+  return `<div class="insights-card" style="margin-bottom:18px">
+    <div class="insights-icon">${icon}</div>
+    <div class="insights-body">
+      <div class="insights-label">${label}</div>
+      <div class="insights-text">${text}</div>
+      <div class="insights-sub">${sub}</div>
+    </div>
+  </div>`;
+}
+
+// ════════════════════════════════════════════════════
+// PWA: INSTALL PROMPT
+// Captures beforeinstallprompt, shows custom button
+// ════════════════════════════════════════════════════
+let deferredInstallPrompt = null;
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const btn = document.getElementById('btn-install');
+  if (btn) btn.classList.add('visible');
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  const btn = document.getElementById('btn-install');
+  if (btn) btn.classList.remove('visible');
+  setStatus('App installed successfully ✓');
+});
+
+function triggerInstall() {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  deferredInstallPrompt.userChoice.then(result => {
+    if (result.outcome === 'accepted') {
+      const btn = document.getElementById('btn-install');
+      if (btn) btn.classList.remove('visible');
+    }
+    deferredInstallPrompt = null;
+  });
+}
+
+// ════════════════════════════════════════════════════
+// PWA: FIRST-TIME GEO PROMPT
+// Shows once; stores decision in localStorage
+// ════════════════════════════════════════════════════
+function showGeoPromptIfNeeded() {
+  const decided = Store.get('spw_geo_decided', false);
+  if (decided) return false; // already decided — skip
+  // Show prompt after a short delay so the UI has settled
+  setTimeout(() => {
+    const el = document.getElementById('geo-prompt');
+    if (el) el.style.display = 'flex';
+  }, 800);
+  return true;
+}
+
+function geoPromptAccept() {
+  Store.set('spw_geo_decided', true);
+  const el = document.getElementById('geo-prompt');
+  if (el) el.style.display = 'none';
+  doGeo();
+}
+
+function geoPromptDecline() {
+  Store.set('spw_geo_decided', true);
+  const el = document.getElementById('geo-prompt');
+  if (el) el.style.display = 'none';
+  showApp();
+  showSearchPrompt();
+}
+
+// ════════════════════════════════════════════════════
+// PWA: STATUS HELPER — single point for status updates
+// ════════════════════════════════════════════════════
+function setStatus(msg, syncing=false) {
+  const el  = document.getElementById('status');
+  const dot = document.getElementById('sync-dot');
+  if (el) el.textContent = msg;
+  if (dot) {
+    dot.classList.toggle('syncing', syncing);
+    if (!syncing) updateOnlineStatus(); // restore online/offline colour
+  }
+}
+
+const $sky = document.getElementById('c-sky');
+const skyCtx = $sky.getContext('2d');
+// ENHANCEMENT: fog canvas context
+const $fog = document.getElementById('fog-canvas');
+const fogCtx = $fog.getContext('2d');
+let W = 0, H = 0;
+
+function resizeSky() {
+  W = window.innerWidth; H = window.innerHeight;
+  $sky.width = W; $sky.height = H;
+  $fog.width = W; $fog.height = H;
+}
+window.addEventListener('resize', resizeSky);
+resizeSky();
+
+// ── State ───────────────────────────────────────────
+let unit = 'C', weatherData = null, curLat = null, curLon = null, animT = 0;
+
+// ENHANCEMENT: Mouse tracking with smooth lerp
+let rawMx = 0, rawMy = 0;
+let smMx = 0.5, smMy = 0.5;
+document.addEventListener('mousemove', e => {
+  rawMx = e.clientX / W;
+  rawMy = e.clientY / H;
+});
+
+// ── Sky palettes — smooth interpolated phases ───────
+const SKY_PHASES = [
+  { hr:0,  s1:'#050815', s2:'#0A1028', s3:'#111830', sun:'#303880', sy:.95 },
+  { hr:5,  s1:'#1A0E30', s2:'#C4603A', s3:'#F09060', sun:'#FFB060', sy:.72 },
+  { hr:7,  s1:'#2255A8', s2:'#A8CCE8', s3:'#F0DC90', sun:'#FFEE80', sy:.30 },
+  { hr:10, s1:'#0E5AA8', s2:'#4EA8DC', s3:'#B8E0F8', sun:'#FFFCCC', sy:.17 },
+  { hr:13, s1:'#1A5898', s2:'#5898C4', s3:'#E8C870', sun:'#FFE070', sy:.22 },
+  { hr:16, s1:'#6A2810', s2:'#E06828', s3:'#F8B040', sun:'#FF8030', sy:.60 },
+  { hr:19, s1:'#100C2C', s2:'#5A3070', s3:'#9A5080', sun:'#E05050', sy:.80 },
+  { hr:21, s1:'#050815', s2:'#0A1028', s3:'#111830', sun:'#303880', sy:.95 },
+];
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n>>16)&255, (n>>8)&255, n&255];
+}
+function lerpHex(a, b, t) {
+  const [ar,ag,ab] = hexToRgb(a), [br,bg,bb] = hexToRgb(b);
+  return `rgb(${Math.round(ar+(br-ar)*t)},${Math.round(ag+(bg-ag)*t)},${Math.round(ab+(bb-ab)*t)})`;
+}
+function getSkyNow() {
+  const now = new Date();
+  const hr  = now.getHours() + now.getMinutes()/60;
+  let a = SKY_PHASES[0], b = SKY_PHASES[1];
+  for (let i = 0; i < SKY_PHASES.length - 1; i++) {
+    if (hr >= SKY_PHASES[i].hr && hr < SKY_PHASES[i+1].hr) {
+      a = SKY_PHASES[i]; b = SKY_PHASES[i+1]; break;
+    }
+  }
+  const t = (hr - a.hr) / (b.hr - a.hr);
+  return {
+    s1: lerpHex(a.s1,b.s1,t), s2: lerpHex(a.s2,b.s2,t),
+    s3: lerpHex(a.s3,b.s3,t), sun: lerpHex(a.sun,b.sun,t),
+    sy: a.sy+(b.sy-a.sy)*t, hr
+  };
+}
+
+// Stars
+const STARS = Array.from({length:200},(_,i)=>({
+  x:Math.random(), y:Math.random()*.65,
+  r:.4+Math.random()*1.5, ph:Math.random()*Math.PI*2, sp:.3+Math.random()*1.3
+}));
+
+// Sun rays — organic individual phase offsets
+const RAYS = Array.from({length:18},(_,i)=>{
+  const s = n => { let x=Math.sin(n+1)*92341.7; return x-Math.floor(x); };
+  return {
+    a:(i/18)*Math.PI*2, len:.16+s(i*7.3)*.20,
+    w:.006+s(i*3.1)*.018, al:.022+s(i*5.7)*.035,
+    sp:(.15+s(i*9.1)*.30)*(s(i)<.5?1:-1),
+    phaseOffset: s(i*13.7)*Math.PI*2
+  };
+});
+
+// ENHANCEMENT: Fog/haze blobs — slow drifting atmospheric mid-layer
+const FOG_BLOBS = Array.from({length:9},(_,i)=>({
+  x: Math.random()*1.4 - 0.2,
+  y: 0.38 + Math.random()*0.30,
+  rx: 0.18 + Math.random()*0.22,
+  ry: 0.04 + Math.random()*0.07,
+  vx: 0.000025 + Math.random()*0.000030,
+  alpha: 0.025 + Math.random()*0.030,
+  phase: Math.random()*Math.PI*2
+}));
+
+// ENHANCEMENT: fogAlpha is set by applyAtmosphere based on weather
+let fogAlpha = 0.5;
+
+function drawFog(t) {
+  fogCtx.clearRect(0,0,W,H);
+  if (fogAlpha <= 0.01) return;
+  FOG_BLOBS.forEach(b => {
+    b.x += b.vx;
+    if (b.x > 1.4) b.x = -0.4;
+    const bx = b.x*W, by = b.y*H;
+    const rx = b.rx*W, ry = b.ry*H;
+    const pulse = 0.78 + Math.sin(t*0.12 + b.phase)*0.22;
+    const g = fogCtx.createRadialGradient(bx,by,0,bx,by,rx);
+    g.addColorStop(0, `rgba(175,215,200,${b.alpha*fogAlpha*pulse})`);
+    g.addColorStop(1, 'transparent');
+    fogCtx.fillStyle = g;
+    fogCtx.beginPath();
+    fogCtx.ellipse(bx, by, rx, ry, 0, 0, Math.PI*2);
+    fogCtx.fill();
+  });
+}
+
+function drawSky(t) {
+  const sk = getSkyNow();
+  const hr = sk.hr;
+  const night = hr < 5 || hr >= 21;
+
+  const g = skyCtx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, sk.s1); g.addColorStop(.45, sk.s2); g.addColorStop(1, sk.s3);
+  skyCtx.fillStyle = g; skyCtx.fillRect(0,0,W,H);
+
+  // Stars — fade in/out around twilight
+  const starAlpha = hr < 6 ? Math.max(0,(6-hr)/2) : hr > 19 ? Math.min(1,(hr-19)/1.5) : 0;
+  if (starAlpha > 0) {
+    STARS.forEach(s => {
+      const tw = .4+Math.sin(t*s.sp+s.ph)*.6;
+      skyCtx.globalAlpha = starAlpha*tw*.75;
+      skyCtx.fillStyle = '#FFFCE0';
+      skyCtx.beginPath(); skyCtx.arc(s.x*W,s.y*H,s.r,0,Math.PI*2); skyCtx.fill();
+    });
+    skyCtx.globalAlpha = 1;
+  }
+
+  // ENHANCEMENT: mouse-reactive sun position (subtle ±4%)
+  const mouseOffsetX = (smMx - 0.5)*W*0.04;
+  const mouseOffsetY = (smMy - 0.5)*H*0.02;
+  const sunX = W*.5 + Math.sin(t*.022)*W*.025 + mouseOffsetX;
+  const sunY = sk.sy*H + mouseOffsetY*0.5;
+  const sunR = night ? 25 : 56;
+
+  // Rays — daytime only, organic flicker per ray
+  if (!night) {
+    skyCtx.save(); skyCtx.translate(sunX, sunY);
+    RAYS.forEach(r => {
+      r.a += r.sp*.003;
+      const organicLen = r.len*(0.85+Math.sin(t*0.7+r.phaseOffset)*0.15);
+      const len = organicLen*Math.min(W,H);
+      const wid = r.w*Math.min(W,H);
+      const rg = skyCtx.createLinearGradient(0,0,Math.cos(r.a)*len,Math.sin(r.a)*len);
+      rg.addColorStop(0, `rgba(255,245,180,${r.al})`);
+      rg.addColorStop(.6,`rgba(255,238,140,${r.al*.3})`);
+      rg.addColorStop(1, 'transparent');
+      skyCtx.fillStyle = rg;
+      skyCtx.beginPath(); skyCtx.moveTo(0,0);
+      skyCtx.lineTo(Math.cos(r.a-wid*.5)*len,Math.sin(r.a-wid*.5)*len);
+      skyCtx.lineTo(Math.cos(r.a+wid*.5)*len,Math.sin(r.a+wid*.5)*len);
+      skyCtx.closePath(); skyCtx.fill();
+    });
+    skyCtx.restore();
+  }
+
+  // Sun/moon disk
+  const sunRgbMatch = sk.sun.match(/\d+/g)||[255,220,100];
+  const [sun_r,sun_g,sun_b] = sunRgbMatch.map(Number);
+  const sunA1 = night ? 0.33 : 0.80, sunA2 = night ? 0.04 : 0.10;
+  const sg = skyCtx.createRadialGradient(sunX,sunY,0,sunX,sunY,sunR*4.5);
+  sg.addColorStop(0,   sk.sun);
+  sg.addColorStop(.15, `rgba(${sun_r},${sun_g},${sun_b},${sunA1})`);
+  sg.addColorStop(.4,  `rgba(${sun_r},${sun_g},${sun_b},${sunA2})`);
+  sg.addColorStop(1,   'transparent');
+  skyCtx.fillStyle = sg; skyCtx.beginPath(); skyCtx.arc(sunX,sunY,sunR*4.5,0,Math.PI*2); skyCtx.fill();
+  skyCtx.fillStyle = sk.sun; skyCtx.beginPath(); skyCtx.arc(sunX,sunY,sunR,0,Math.PI*2); skyCtx.fill();
+  if (!night) {
+    skyCtx.fillStyle = 'rgba(255,255,250,.62)';
+    skyCtx.beginPath(); skyCtx.arc(sunX,sunY,sunR*.38,0,Math.PI*2); skyCtx.fill();
+  }
+}
+
+function skyLoop(ts) {
+  animT = ts/1000;
+  smMx += (rawMx - smMx)*0.06;
+  smMy += (rawMy - smMy)*0.06;
+
+  // ENHANCEMENT: parallax on #app — subtle mouse shift
+  const appEl = document.getElementById('app');
+  if (appEl && appEl.style.display !== 'none') {
+    const px = (smMx-0.5)*-6, py = (smMy-0.5)*-3;
+    appEl.style.transform = `translate(${px}px, ${py}px)`;
+  }
+
+  drawSky(animT);
+  drawFog(animT); // ENHANCEMENT: draw fog mid-layer every frame
+  requestAnimationFrame(skyLoop);
+}
+requestAnimationFrame(skyLoop);
+
+// ── Leaves — CSS leaf shapes (no emoji) ─────────────
+// ENHANCEMENT: leaf colours and sizes instead of emoji
+const lDiv = document.getElementById('leaves');
+const LEAF_COLORS = [
+  'rgba(90,234,136,.50)','rgba(58,223,192,.40)','rgba(58,160,80,.58)',
+  'rgba(140,210,100,.45)','rgba(180,235,150,.42)','rgba(90,180,120,.55)',
+  'rgba(242,201,106,.28)','rgba(60,200,130,.48)',
+];
+// ENHANCEMENT: leaf speed is updated by wind in applyAtmosphere()
+const leafEls = [];
+for (let i = 0; i < 20; i++) {
+  const el = document.createElement('div');
+  el.className = 'lf';
+  const size = 8 + Math.random()*14;
+  const color = LEAF_COLORS[i % LEAF_COLORS.length];
+  const dur = 10 + Math.random()*22;
+  const del = -Math.random()*35;
+  const x1 = (Math.random()-.5)*260, x2 = (Math.random()-.5)*180;
+  el.style.cssText = `left:${Math.random()*100}%;--ls:${size}px;--lc:${color};--d:${dur}s;--dl:${del}s;--x1:${x1}px;--x2:${x2}px`;
+  lDiv.appendChild(el);
+  leafEls.push(el);
+}
+
+// ════════════════════════════════════════════════════
+// ENHANCEMENT: CLICK-TO-GROW interaction
+// ════════════════════════════════════════════════════
+document.addEventListener('click', e => {
+  const x = e.clientX, y = e.clientY;
+  // Expanding solar ring
+  const ring = document.createElement('div');
+  ring.className = 'grow-ring';
+  const sz = 55 + Math.random()*55;
+  ring.style.cssText = `left:${x}px;top:${y}px;width:${sz}px;height:${sz}px;border:1.5px solid rgba(90,234,136,.65);box-shadow:0 0 12px rgba(90,234,136,.28)`;
+  document.body.appendChild(ring);
+  setTimeout(()=>ring.remove(), 850);
+
+  // Second ring
+  const r2 = document.createElement('div');
+  r2.className = 'grow-ring';
+  r2.style.cssText = `left:${x}px;top:${y}px;width:${sz*.55}px;height:${sz*.55}px;border:1px solid rgba(242,201,106,.4);animation-delay:.12s`;
+  document.body.appendChild(r2);
+  setTimeout(()=>r2.remove(), 1000);
+
+  // Leaf petals — CSS shapes instead of emoji
+  const PETAL_COLORS = ['rgba(90,234,136,.85)','rgba(242,201,106,.80)','rgba(58,223,192,.80)','rgba(140,210,100,.85)'];
+  for (let i=0;i<6;i++) {
+    const p = document.createElement('div');
+    p.className = 'grow-petal';
+    const ang = (i/6)*360 + Math.random()*30;
+    const dist = 35 + Math.random()*30;
+    const rad = ang*Math.PI/180;
+    const tx = Math.cos(rad)*dist, ty = Math.sin(rad)*dist;
+    const col = PETAL_COLORS[i%PETAL_COLORS.length];
+    const ps = 6+Math.random()*5;
+    p.style.cssText=`left:${x}px;top:${y}px;width:${ps}px;height:${ps}px;background:${col};border-radius:50% 0 50% 0;transform:translate(-50%,-50%) scale(0) rotate(${ang}deg);opacity:1;transition:transform ${.6+Math.random()*.3}s cubic-bezier(.2,.8,.3,1),opacity .55s ease`;
+    document.body.appendChild(p);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      p.style.transform=`translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px)) scale(1.3) rotate(${ang+90}deg)`;
+      p.style.opacity='0';
+    }));
+    setTimeout(()=>p.remove(), 1000);
+  }
+});
+
+// ENHANCEMENT: Rain with dynamic density from weather data
+function spawnRain(precipMm = 0, precipProb = 100) {
+  const p = document.getElementById('particles'); p.innerHTML='';
+  // Scale drops 30–120 based on actual precipitation and probability
+  const intensity = Math.min(1, (precipMm/8)*0.5 + (precipProb/100)*0.5);
+  const count = Math.round(30 + intensity*90);
+  for(let i=0;i<count;i++){
+    const d=document.createElement('div'); d.className='rain-drop';
+    const h2=12+Math.random()*35;
+    d.style.cssText=`left:${Math.random()*105}%;height:${h2}px;top:${-h2}px;--rd:${.4+Math.random()*.8}s;--rdl:${-Math.random()*2.5}s`;
+    p.appendChild(d);
+  }
+}
+function clearRain() { document.getElementById('particles').innerHTML=''; }
+
+// ── Helpers ─────────────────────────────────────────
+const wDir  = d => ['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8];
+const uvLbl = u => u<=2?['Low','var(--green)']:u<=5?['Moderate','var(--gold)']:u<=7?['High','#F4A340']:u<=10?['Very High','var(--rose)']:['Extreme','#D040FF'];
+const tMin  = s => { const[h,m]=s.split(':').map(Number); return h*60+m; };
+const fTime = s => { if(!s)return'--'; const[h,m]=s.split(':').map(Number),ap=h>=12?'pm':'am',hh=h%12||12; return `${hh}:${String(m).padStart(2,'0')} ${ap}`; };
+const rainy = c => [51,53,55,61,63,65,80,81,82,95,99].includes(c);
+const toC   = c => Math.round(c);
+const toF   = c => Math.round(c*9/5+32);
+const disp  = c => unit==='C' ? toC(c) : toF(c);
+const sym   = () => '°'+unit;
+
+// ENHANCEMENT: SVG weather icons — replaces emoji for key condition icons
+// Clean minimal inline SVG for a designed-product feel
+function wmoSvg(code, w=72, h=72) {
+  const v=`width="${w}" height="${h}" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg"`;
+  // ── Clear ──
+  if ([0,1].includes(code)) return `<svg ${v}>
+    <circle cx="36" cy="36" r="13" fill="rgba(242,201,106,.95)"/>
+    <g stroke="rgba(242,201,106,.75)" stroke-width="2.5" stroke-linecap="round">
+      <line x1="36" y1="9" x2="36" y2="17"/><line x1="36" y1="55" x2="36" y2="63"/>
+      <line x1="9" y1="36" x2="17" y2="36"/><line x1="55" y1="36" x2="63" y2="36"/>
+      <line x1="17" y1="17" x2="23" y2="23"/><line x1="49" y1="49" x2="55" y2="55"/>
+      <line x1="55" y1="17" x2="49" y2="23"/><line x1="23" y1="49" x2="17" y2="55"/>
+    </g>
+    <circle cx="36" cy="36" r="9" fill="rgba(255,245,190,.90)"/>
+  </svg>`;
+  // ── Partly cloudy ──
+  if (code === 2) return `<svg ${v}>
+    <circle cx="27" cy="30" r="9" fill="rgba(242,201,106,.80)"/>
+    <g stroke="rgba(242,201,106,.55)" stroke-width="2" stroke-linecap="round">
+      <line x1="27" y1="16" x2="27" y2="20"/><line x1="27" y1="40" x2="27" y2="44"/>
+      <line x1="13" y1="30" x2="17" y2="30"/><line x1="37" y1="30" x2="41" y2="30"/>
+      <line x1="17" y1="20" x2="20" y2="23"/><line x1="34" y1="37" x2="37" y2="40"/>
+    </g>
+    <path d="M22 52 Q22 43 30 43 Q33 36 41 38 Q49 38 49 46 Q55 46 55 52 Q55 58 49 58 H26 Q20 58 20 52 Z" fill="rgba(190,210,225,.78)"/>
+  </svg>`;
+  // ── Overcast ──
+  if (code === 3) return `<svg ${v}>
+    <path d="M14 42 Q14 31 25 31 Q29 22 40 24 Q51 24 51 34 Q59 34 59 42 Q59 50 51 50 H18 Q10 50 10 42 Z" fill="rgba(170,185,205,.78)"/>
+    <path d="M20 52 Q20 46 27 46 Q30 41 37 43 Q44 43 44 49 Q50 49 50 54 Q50 59 44 59 H23 Q17 59 17 54 Z" fill="rgba(150,165,185,.65)"/>
+  </svg>`;
+  // ── Fog ──
+  if ([45,48].includes(code)) return `<svg ${v}>
+    <g stroke="rgba(175,200,218,.68)" stroke-width="3" stroke-linecap="round">
+      <line x1="11" y1="25" x2="61" y2="25"/>
+      <line x1="15" y1="35" x2="57" y2="35"/>
+      <line x1="11" y1="45" x2="61" y2="45"/>
+      <line x1="16" y1="55" x2="56" y2="55"/>
+    </g>
+  </svg>`;
+  // ── Rain (drizzle, rain, showers) ──
+  if ([51,53,55,61,63,65,80,81,82].includes(code)) return `<svg ${v}>
+    <path d="M13 34 Q13 23 24 23 Q28 15 38 17 Q49 17 49 27 Q57 27 57 35 Q57 43 49 43 H17 Q9 43 9 35 Z" fill="rgba(130,160,195,.78)"/>
+    <g stroke="rgba(100,160,220,.82)" stroke-width="2.2" stroke-linecap="round">
+      <line x1="20" y1="51" x2="16" y2="61"/><line x1="30" y1="51" x2="26" y2="61"/>
+      <line x1="40" y1="51" x2="36" y2="61"/><line x1="50" y1="51" x2="46" y2="61"/>
+    </g>
+  </svg>`;
+  // ── Snow ──
+  if ([71,73,75].includes(code)) return `<svg ${v}>
+    <path d="M13 34 Q13 23 24 23 Q28 15 38 17 Q49 17 49 27 Q57 27 57 35 Q57 43 49 43 H17 Q9 43 9 35 Z" fill="rgba(195,218,238,.72)"/>
+    <g fill="rgba(210,235,255,.92)">
+      <circle cx="20" cy="54" r="3"/><circle cx="36" cy="58" r="3"/>
+      <circle cx="52" cy="54" r="3"/><circle cx="28" cy="62" r="2.2"/>
+      <circle cx="44" cy="62" r="2.2"/>
+    </g>
+  </svg>`;
+  // ── Storm ──
+  if ([95,99].includes(code)) return `<svg ${v}>
+    <path d="M11 32 Q11 21 22 21 Q26 13 36 15 Q47 15 47 25 Q55 25 55 33 Q55 41 47 41 H15 Q7 41 7 33 Z" fill="rgba(90,100,120,.80)"/>
+    <path d="M32 44 L25 57 L34 53 L30 66 L43 48 L34 52 Z" fill="rgba(255,222,50,.92)" stroke="rgba(255,200,30,.4)" stroke-width=".8"/>
+  </svg>`;
+  // ── Default / unknown — simple circle ──
+  return `<svg ${v}><circle cx="36" cy="36" r="16" fill="rgba(242,201,106,.55)"/><circle cx="36" cy="36" r="10" fill="rgba(255,245,190,.7)"/></svg>`;
+}
+
+// WMO label lookup (keep for condition text)
+const WMO_LABEL = {
+  0:'Clear',1:'Mainly Clear',2:'Partly Cloudy',3:'Overcast',
+  45:'Fog',48:'Icy Fog',51:'Drizzle',53:'Drizzle',55:'Heavy Drizzle',
+  61:'Light Rain',63:'Rain',65:'Heavy Rain',71:'Light Snow',73:'Snow',75:'Heavy Snow',
+  80:'Showers',81:'Showers',82:'Heavy Showers',95:'Thunderstorm',99:'Severe Storm',
+};
+const wmoLabel = c => WMO_LABEL[c] || 'Unknown';
+
+// ── Clock ────────────────────────────────────────────
+function tickClock() {
+  const n=new Date(),h=n.getHours(),m=n.getMinutes(),ap=h>=12?'pm':'am',hh=h%12||12;
+  document.getElementById('clock').textContent=`${hh}:${String(m).padStart(2,'0')} ${ap}`;
+}
+setInterval(tickClock,1000); tickClock();
+
+// ── Unit toggle — persists to localStorage ───────────
+function setUnit(u) {
+  unit=u;
+  Store.set('spw_unit', u); // PWA: persist setting
+  document.getElementById('btn-c').classList.toggle('active',u==='C');
+  document.getElementById('btn-f').classList.toggle('active',u==='F');
+  if(weatherData) render(weatherData);
+}
+
+// ════════════════════════════════════════════════════
+// ENHANCEMENT: Environmental atmosphere — sets CSS vars,
+// tint overlay, energy flow opacity, fog density, night mode
+// Called from render() with live weather data
+// ════════════════════════════════════════════════════
+function applyAtmosphere(data, sunPct) {
+  const hr     = new Date().getHours() + new Date().getMinutes()/60;
+  const clouds = data.current.cloud_cover ?? 0;
+  const code   = data.current.weather_code;
+  const isRain = rainy(code);
+  const night  = hr < 5 || hr >= 21;
+  const solarPeak = Math.sin(Math.max(0, Math.min(1, sunPct)) * Math.PI); // 0→1→0
+
+  // ── BRIGHTNESS & SATURATION based on conditions ──
+  let brightness = 1.0, saturate = 1.0;
+  if (night)           { brightness = 0.86; saturate = 0.72; }
+  else if (isRain)     { brightness = 0.88; saturate = 0.80; }
+  else if (clouds > 70){ brightness = 0.93; saturate = 0.88; }
+  else if (clouds < 25 && solarPeak > 0.4) { brightness = 1.05; saturate = 1.10; }
+  document.documentElement.style.setProperty('--env-brightness', brightness);
+  document.documentElement.style.setProperty('--env-saturate', saturate);
+
+  // ── ATMOSPHERIC TINT OVERLAY ──
+  let tint = 'transparent';
+  if (night)            tint = 'rgba(15,25,55,0.09)';
+  else if (isRain)      tint = 'rgba(30,50,80,0.07)';
+  else if (clouds > 70) tint = 'rgba(50,60,80,0.05)';
+  else if (solarPeak > 0.5 && clouds < 30) tint = 'rgba(242,180,50,0.04)';
+  document.getElementById('atmos-overlay').style.background = tint;
+
+  // ── ENERGY FLOW: tied to sun position & intensity ──
+  // Night → near invisible. Midday clear → strongest glow.
+  const energyEl = document.getElementById('energy-flow');
+  if (night) {
+    energyEl.style.opacity = '0.04';
+    energyEl.style.animationDuration = '28s';
+  } else {
+    const solarIntensity = solarPeak * (1 - clouds/100 * 0.7);
+    energyEl.style.opacity  = (0.15 + solarIntensity * 0.85).toFixed(2);
+    energyEl.style.animationDuration = (28 - solarIntensity * 16).toFixed(1) + 's';
+  }
+
+  // ── FOG DENSITY: more fog on overcast/foggy days ──
+  if ([45,48].includes(code))    fogAlpha = 1.2;
+  else if (clouds > 70 || isRain) fogAlpha = 0.65;
+  else if (night)                  fogAlpha = 0.40;
+  else if (clouds < 20)            fogAlpha = 0.15;
+  else                             fogAlpha = 0.35;
+
+  // ── NIGHT MODE: shift CSS colour vars ──
+  if (night) {
+    document.documentElement.style.setProperty('--glass', 'rgba(4,10,22,0.58)');
+    document.documentElement.style.setProperty('--gbd',   'rgba(80,130,200,0.12)');
+    document.documentElement.style.setProperty('--text',  'rgba(215,228,255,0.88)');
+    document.documentElement.style.setProperty('--dim',   'rgba(175,200,240,0.38)');
+  } else {
+    document.documentElement.style.setProperty('--glass', 'rgba(8,22,12,0.48)');
+    document.documentElement.style.setProperty('--gbd',   'rgba(120,220,150,0.16)');
+    document.documentElement.style.setProperty('--text',  'rgba(252,248,235,0.94)');
+    document.documentElement.style.setProperty('--dim',   'rgba(252,248,235,0.42)');
+  }
+
+  // ── LEAF WIND REACTIVITY: speed scales with wind ──
+  const wind = data.current.wind_speed_10m || 0;
+  // 0 km/h → slow (×0.4 speed), 30+ km/h → fast (×2.2 speed)
+  const windFactor = 0.4 + Math.min(wind / 30, 1) * 1.8;
+  leafEls.forEach((el, i) => {
+    const baseDur = 10 + (i % 5) * 4;
+    el.style.setProperty('--d', (baseDur / windFactor).toFixed(1) + 's');
+  });
+}
+
+// ════════════════════════════════════════════════════
+// ENHANCEMENT: Solarpunk philosophy quotes
+// Fade-cycle every 8 seconds — subtle identity layer
+// ════════════════════════════════════════════════════
+const SP_QUOTES = [
+  'Energy flows through everything',
+  'The city breathes with the wind',
+  'You are part of the system',
+  'The sun powers all life',
+  'Nature and technology in harmony',
+  'The future is already growing',
+  'Every leaf is a solar panel',
+  'We are nature, building nature',
+];
+let quoteIdx = 0;
+const quoteEl = document.getElementById('sp-quote');
+quoteEl.textContent = SP_QUOTES[0];
+setInterval(() => {
+  quoteEl.style.opacity = '0';
+  setTimeout(() => {
+    quoteIdx = (quoteIdx + 1) % SP_QUOTES.length;
+    quoteEl.textContent = SP_QUOTES[quoteIdx];
+    quoteEl.style.opacity = '1';
+  }, 900);
+}, 8000);
+
+// ── Render ───────────────────────────────────────────
+function render(d) {
+  const c   = d.current;
+  const day = d.daily;
+  const hr  = d.hourly;
+
+  const now    = new Date();
+  const nowMin = now.getHours()*60 + now.getMinutes();
+  const riseStr= day.sunrise[0].split('T')[1];
+  const setStr = day.sunset[0].split('T')[1];
+  const rMin   = tMin(riseStr), sMin = tMin(setStr);
+  const sunPct = Math.max(0, Math.min(1,(nowMin-rMin)/(sMin-rMin)));
+  const dayHrs = ((sMin-rMin)/60).toFixed(1);
+
+  // ENHANCEMENT: apply atmosphere before rendering UI
+  applyAtmosphere(d, sunPct);
+
+  // ENHANCEMENT: spawn rain with live precipitation data
+  if (rainy(c.weather_code)) {
+    spawnRain(c.precipitation || 0, hr.precipitation_probability?.[0] || 80);
+  } else {
+    clearRain();
+  }
+
+  // UV
+  const uv = day.uv_index_max[0]||0;
+  const [uvL,uvC] = uvLbl(uv);
+  const uvArc = Math.round((uv/11)*251);
+
+  // 7-day forecast
+  const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const hiMax=Math.max(...day.temperature_2m_max), loMin=Math.min(...day.temperature_2m_min);
+  const fcHtml = day.weather_code.slice(0,7).map((code,i)=>{
+    const date = new Date(day.time[i]);
+    const name = i===0?'Today':i===1?'Tmrw':DAYS[date.getDay()];
+    const barW = Math.round(((day.temperature_2m_max[i]-loMin)/(hiMax-loMin))*100);
+    return `<div class="fc">
+      <div class="fc-day">${name}</div>
+      <div class="fc-icon">${wmoSvg(code,26,26)}</div>
+      <div class="fc-hi">${disp(day.temperature_2m_max[i])}${sym()}</div>
+      <div class="fc-lo">${disp(day.temperature_2m_min[i])}${sym()}</div>
+      <div class="fc-bar"><div class="fc-fill" style="width:${barW}%"></div></div>
+    </div>`;
+  }).join('');
+
+  // Hourly
+  const hi = hr.time.findIndex(t => {
+    const dt=new Date(t); return dt.getHours()===now.getHours() && dt.toDateString()===now.toDateString();
+  });
+  const start = hi>=0 ? hi : 0;
+  const hrHtml = hr.time.slice(start,start+24).map((_,i)=>{
+    const idx = start+i;
+    const dt  = new Date(hr.time[idx]);
+    const lbl = i===0?'Now':`${dt.getHours()%12||12}${dt.getHours()>=12?'pm':'am'}`;
+    const pr  = hr.precipitation_probability?.[idx]||0;
+    return `<div class="hr">
+      <div class="hr-time">${lbl}</div>
+      <div class="hr-icon">${wmoSvg(hr.weather_code[idx],22,22)}</div>
+      <div class="hr-temp">${disp(hr.temperature_2m[idx])}${sym()}</div>
+      <div class="hr-prec">${pr>10?`${pr}%`:''}</div>
+    </div>`;
+  }).join('');
+
+  // Wind compass SVG
+  const wdeg = c.wind_direction_10m||0;
+  const compass = `<svg viewBox="0 0 82 82" width="82" height="82" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="41" cy="41" r="37" stroke="rgba(255,255,255,.1)" stroke-width="1"/>
+    <circle cx="41" cy="41" r="28" stroke="rgba(255,255,255,.06)" stroke-width="1"/>
+    ${['N','E','S','W'].map((lbl,i)=>{const a=i*90,cx2=41+Math.cos((a-90)*Math.PI/180)*32,cy2=41+Math.sin((a-90)*Math.PI/180)*32;return `<text x="${cx2}" y="${cy2}" text-anchor="middle" dominant-baseline="middle" font-family="Outfit" font-size="7" fill="rgba(252,248,235,.28)">${lbl}</text>`;}).join('')}
+    <g transform="rotate(${wdeg} 41 41)">
+      <polygon points="41,13 45,41 41,45 37,41" fill="rgba(90,234,136,.9)"/>
+      <polygon points="41,69 45,41 41,45 37,41" fill="rgba(255,255,255,.15)"/>
+    </g>
+    <circle cx="41" cy="41" r="4" fill="rgba(90,234,136,.8)"/>
+  </svg>`;
+
+  // SVG icons for sunrise/sunset (ENHANCEMENT: replace emoji)
+  const riseIcon = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="10" r="4" fill="rgba(242,201,106,.85)"/><g stroke="rgba(242,201,106,.6)" stroke-width="1.5" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="5"/><line x1="20" y1="10" x2="23" y2="10"/><line x1="1" y1="10" x2="4" y2="10"/><line x1="17" y1="5" x2="19" y2="3"/><line x1="7" y1="5" x2="5" y2="3"/></g><path d="M4 17 Q12 11 20 17" stroke="rgba(242,201,106,.5)" stroke-width="1.5" fill="none" stroke-linecap="round"/><line x1="2" y1="20" x2="22" y2="20" stroke="rgba(242,201,106,.35)" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  const setIcon  = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="14" r="4" fill="rgba(242,150,60,.78)"/><g stroke="rgba(242,150,60,.5)" stroke-width="1.5" stroke-linecap="round"><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="14" x2="4" y2="14"/><line x1="17" y1="9" x2="19" y2="7"/><line x1="7" y1="9" x2="5" y2="7"/></g><path d="M4 11 Q12 17 20 11" stroke="rgba(242,150,60,.45)" stroke-width="1.5" fill="none" stroke-linecap="round"/><line x1="2" y1="20" x2="22" y2="20" stroke="rgba(242,150,60,.30)" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+
+  // Detail icons — SVG instead of emoji
+  const windIcon    = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M4 12 Q12 8 18 12 Q22 14 24 12 Q26 10 24 8 Q22 6 20 8" stroke="rgba(90,234,136,.8)" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M4 17 Q10 14 16 17 Q20 19 22 18 Q25 17 24 15" stroke="rgba(90,234,136,.55)" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M4 22 Q8 19 14 22 Q17 23 20 22" stroke="rgba(90,234,136,.35)" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`;
+  const rainIcon    = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M6 15 Q6 8 12 8 Q14 4 19 5 Q24 5 24 11 Q28 11 28 15 Q28 19 24 19 H8 Q4 19 4 15 Z" fill="rgba(100,155,200,.72)"/><g stroke="rgba(100,170,230,.85)" stroke-width="1.8" stroke-linecap="round"><line x1="10" y1="23" x2="8" y2="28"/><line x1="16" y1="23" x2="14" y2="28"/><line x1="22" y1="23" x2="20" y2="28"/></g></svg>`;
+  const humidIcon   = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M16 5 Q22 13 22 19 Q22 25 16 25 Q10 25 10 19 Q10 13 16 5 Z" fill="rgba(64,144,224,.65)" stroke="rgba(100,190,255,.5)" stroke-width="1"/><ellipse cx="14" cy="18" rx="3" ry="4" fill="rgba(200,235,255,.30)" transform="rotate(-20 14 18)"/></svg>`;
+  const cloudIcon   = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M6 20 Q6 13 12 13 Q14 8 19 9 Q24 9 24 15 Q28 15 28 20 Q28 25 24 25 H8 Q4 25 4 20 Z" fill="rgba(180,200,220,.72)"/><path d="M10 26 Q10 22 15 22 Q17 19 21 20 Q25 20 25 24 Q28 24 28 27 H10 Z" fill="rgba(155,175,195,.55)"/></svg>`;
+
+  const humid  = c.relative_humidity_2m;
+  const clouds = c.cloud_cover ?? 0;
+  const press  = Math.round(c.surface_pressure || c.pressure_msl || 1013);
+  const vis    = c.visibility != null ? Math.round(c.visibility/1000) : '—';
+  const precip = c.precipitation != null ? c.precipitation.toFixed(1) : '0.0';
+
+  // PWA: inject smart insight card above hourly section
+  const insightHtml = buildInsight(d, sunPct);
+
+  document.getElementById('content').innerHTML = `
+    <!-- TOP ROW -->
+    <div class="top-row fi" style="margin-bottom:18px">
+      <!-- Hero -->
+      <div class="card card-hero">
+        <div class="card-label">${d.locationName}</div>
+        <div class="hero-main">
+          <div class="cond-icon">${wmoSvg(c.weather_code,76,76)}</div>
+          <div class="temp-block">
+            <div><span class="temp-val">${disp(c.temperature_2m)}</span><span class="temp-unit">${sym()}</span></div>
+            <div class="feels">Feels like ${disp(c.apparent_temperature)}${sym()}</div>
+          </div>
+        </div>
+        <div>
+          <div class="cond-name">${wmoLabel(c.weather_code)}</div>
+          <div class="loc-name">${d.locationName}</div>
+        </div>
+        <div class="hero-stats">
+          <div class="stat"><div class="stat-lbl">Humidity</div><div class="stat-val">${humid}</div><div class="stat-unit">%</div></div>
+          <div class="stat"><div class="stat-lbl">Wind</div><div class="stat-val">${Math.round(c.wind_speed_10m)}</div><div class="stat-unit">km/h ${wDir(c.wind_direction_10m)}</div></div>
+          <div class="stat"><div class="stat-lbl">Visibility</div><div class="stat-val">${vis}</div><div class="stat-unit">km</div></div>
+          <div class="stat"><div class="stat-lbl">Pressure</div><div class="stat-val">${press}</div><div class="stat-unit">hPa</div></div>
+        </div>
+      </div>
+      <!-- UV -->
+      <div class="card card-uv">
+        <div class="card-label" style="text-align:center">UV Index</div>
+        <div class="uv-ring">
+          <svg viewBox="0 0 96 96" width="96" height="96">
+            <circle cx="48" cy="48" r="40" stroke="rgba(255,255,255,.08)" stroke-width="8" fill="none"/>
+            <circle cx="48" cy="48" r="40" stroke="${uvC}" stroke-width="8" fill="none"
+              stroke-dasharray="${uvArc} 251" stroke-linecap="round"
+              style="filter:drop-shadow(0 0 7px ${uvC})"/>
+          </svg>
+          <div class="uv-val">${uv.toFixed(0)}</div>
+        </div>
+        <div class="uv-lbl" style="color:${uvC}">${uvL}</div>
+        <div class="mini-bar"><div class="mini-fill fill-gold" style="width:${Math.min(uv/11*100,100)}%"></div></div>
+      </div>
+      <!-- Sun cycle -->
+      <div class="card card-sun">
+        <div class="card-label">Sun Cycle</div>
+        <div class="sun-times-row">
+          <div class="sun-t"><div class="sun-t-icon">${riseIcon}</div><div class="sun-t-val">${fTime(riseStr)}</div><div class="sun-t-lbl">Rise</div></div>
+          <div class="sun-t"><div class="sun-t-icon">${setIcon}</div><div class="sun-t-val">${fTime(setStr)}</div><div class="sun-t-lbl">Set</div></div>
+        </div>
+        <div class="sun-arc">
+          <div class="sun-fill" style="width:${sunPct*100}%"></div>
+          <div class="sun-dot"  style="left:${sunPct*100}%"></div>
+        </div>
+        <div class="day-len">${dayHrs}h of daylight</div>
+      </div>
+    </div>
+
+    <!-- HOURLY -->
+    ${insightHtml}
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-label">Hourly</div>
+      <div class="hourly-scroll">${hrHtml}</div>
+    </div>
+
+    <!-- 7-DAY -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-label">7-Day Forecast</div>
+      <div class="forecast-grid">${fcHtml}</div>
+    </div>
+
+    <!-- DETAILS -->
+    <div class="details-row fi">
+      <div class="card detail-card">
+        <div class="card-label">Wind</div>
+        <div class="compass-wrap"><div class="compass">${compass}<div class="compass-dir">${wDir(wdeg)}</div></div></div>
+        <div class="detail-val">${Math.round(c.wind_speed_10m)}</div>
+        <div class="detail-lbl">km/h</div>
+        <div class="mini-bar"><div class="mini-fill fill-green" style="width:${Math.min(c.wind_speed_10m/80*100,100)}%"></div></div>
+      </div>
+      <div class="card detail-card">
+        <div class="card-label">Precipitation</div>
+        <div class="detail-icon">${rainIcon}</div>
+        <div class="detail-val">${precip}</div>
+        <div class="detail-lbl">mm now</div>
+        <div class="detail-sub">${day.precipitation_sum[0].toFixed(1)} mm expected today</div>
+        <div class="mini-bar"><div class="mini-fill fill-blue" style="width:${Math.min(day.precipitation_sum[0]/20*100,100)}%"></div></div>
+      </div>
+      <div class="card detail-card">
+        <div class="card-label">Humidity</div>
+        <div class="detail-icon">${humidIcon}</div>
+        <div class="detail-val">${humid}</div>
+        <div class="detail-lbl">percent</div>
+        <div class="detail-sub">${humid<30?'Very Dry':humid<50?'Comfortable':humid<70?'Moderate':'Humid'}</div>
+        <div class="mini-bar"><div class="mini-fill fill-blue" style="width:${humid}%"></div></div>
+      </div>
+      <div class="card detail-card">
+        <div class="card-label">Cloud Cover</div>
+        <div class="detail-icon">${cloudIcon}</div>
+        <div class="detail-val">${clouds}</div>
+        <div class="detail-lbl">percent</div>
+        <div class="detail-sub">${clouds<20?'Clear Skies':clouds<50?'Partly Cloudy':clouds<80?'Mostly Cloudy':'Overcast'}</div>
+        <div class="mini-bar"><div class="mini-fill fill-green" style="width:${clouds}%"></div></div>
+      </div>
+    </div>`;
+
+  // PWA: timestamp + saved row refresh
+  lastFetchTs = Date.now();
+  setStatus(`open-meteo.com · ${new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`);
+  renderSavedRow();
+  updateOnlineStatus();
+}
+
+// ── Show/hide app ────────────────────────────────────
+function showApp() {
+  document.getElementById('loading').classList.add('hidden');
+  document.getElementById('app').style.display = 'flex';
+}
+
+function showSearchPrompt() {
+  document.getElementById('content').innerHTML = `
+    <div class="search-prompt">
+      <svg width="52" height="52" viewBox="0 0 52 52" fill="none"><path d="M26 4 Q34 16 34 26 Q34 35 26 38 Q18 35 18 26 Q18 16 26 4Z" fill="rgba(90,234,136,.7)"/><ellipse cx="26" cy="26" rx="8" ry="12" fill="rgba(58,223,192,.35)" transform="rotate(60 26 26)"/><ellipse cx="26" cy="26" rx="8" ry="12" fill="rgba(58,223,192,.25)" transform="rotate(-60 26 26)"/></svg>
+      <div style="font-family:var(--ff-d);font-size:28px;font-weight:300;letter-spacing:4px">Where are you?</div>
+      <div style="font-family:var(--ff-b);font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase">Search a city to begin</div>
+    </div>`;
+  document.getElementById('status').textContent = 'Type a city name above and press Enter';
+}
+
+// ── Fetch — with offline cache fallback ─────────────
+async function fetchW(lat, lon, name) {
+  const url='https://api.open-meteo.com/v1/forecast'
+    +'?latitude='+lat+'&longitude='+lon
+    +'&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,'
+    +'weather_code,wind_speed_10m,wind_direction_10m,cloud_cover,surface_pressure,visibility'
+    +'&hourly=temperature_2m,weather_code,precipitation_probability'
+    +'&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum'
+    +'&timezone=auto&forecast_days=7';
+
+  try {
+    const r = await fetch(url);
+    if(!r.ok) throw new Error('fetch failed');
+    const d = await r.json();
+    d.locationName = name;
+    cacheWeather(d); // PWA: save to localStorage
+    return d;
+  } catch (err) {
+    // PWA: Offline fallback — load cached data for this location
+    const cached = loadCachedWeather();
+    if (cached && (cached.name === name || !name)) {
+      const ageMin = Math.round((Date.now() - cached.ts) / 60000);
+      setStatus(`Offline · Showing data from ${ageMin}m ago`);
+      document.getElementById('offline-banner')?.classList.add('show');
+      return cached.data;
+    }
+    throw err; // no cache — re-throw for caller to handle
+  }
+}
+
+async function geocode(q) {
+  const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=en&format=json`);
+  const d=await r.json();
+  if(!d.results?.length) throw new Error('not found');
+  return {lat:d.results[0].latitude, lon:d.results[0].longitude, name:`${d.results[0].name}, ${d.results[0].country_code}`};
+}
+
+async function reverseGeo(lat,lon) {
+  try {
+    const r=await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`);
+    const d=await r.json();
+    let n=d.address?.city||d.address?.town||d.address?.village||`${lat.toFixed(2)},${lon.toFixed(2)}`;
+    if(d.address?.country_code) n+=', '+d.address.country_code.toUpperCase();
+    return n;
+  } catch(_){ return `${lat.toFixed(2)}, ${lon.toFixed(2)}`; }
+}
+
+// ── Actions ──────────────────────────────────────────
+async function doSearch() {
+  const q=document.getElementById('loc-input').value.trim();
+  if(!q) return;
+  setStatus('Searching…', true);
+  showSkeleton(); // PWA: show skeleton while loading
+  try {
+    const loc=await geocode(q);
+    curLat=loc.lat; curLon=loc.lon;
+    activePillName = loc.name;
+    const data=await fetchW(loc.lat,loc.lon,loc.name);
+    weatherData=data; render(data);
+    document.getElementById('loc-input').value='';
+  } catch(_){
+    // PWA: styled error card with retry
+    showError('City not found', `"${q}" didn't return any results — try another name`, ()=>{
+      document.getElementById('loc-input').value=q;
+      doSearch();
+    });
+    setStatus('Search failed');
+  }
+}
+
+async function doGeo() {
+  if(!navigator.geolocation){ setStatus('Geolocation not available'); return; }
+  setStatus('Finding your location…', true);
+  showSkeleton();
+  navigator.geolocation.getCurrentPosition(async pos=>{
+    try {
+      const {latitude:lat,longitude:lon}=pos.coords;
+      curLat=lat; curLon=lon;
+      const name=await reverseGeo(lat,lon);
+      activePillName = name;
+      const data=await fetchW(lat,lon,name);
+      weatherData=data; render(data);
+    } catch(_){
+      showError('Location error', 'Could not fetch weather for your position', doGeo);
+      setStatus('Could not load weather');
+    }
+  },()=>{
+    showError('Location denied', 'Location access was denied — search for a city above', null);
+    setStatus('Location access denied');
+  },{timeout:10000});
+}
+
+// ── Init ─────────────────────────────────────────────
+async function init() {
+  // PWA: register service worker (already called at top, but guard here too)
+  // PWA: apply persisted settings immediately
+  initSettings();
+
+  // PWA: start online/offline monitoring
+  updateOnlineStatus();
+
+  // PWA: start "X minutes ago" ticker
+  startLastUpdatedTick();
+
+  // Check if this is a first visit
+  const hasDecided = Store.get('spw_geo_decided', false);
+
+  // PWA: If we have a cached location and are offline, show it immediately
+  const cached = loadCachedWeather();
+  if (!navigator.onLine && cached) {
+    setTimeout(() => {
+      showApp();
+      weatherData = cached.data;
+      curLat = cached.data.latitude; curLon = cached.data.longitude;
+      render(cached.data);
+      const ageMin = Math.round((Date.now() - cached.ts) / 60000);
+      setStatus(`Offline · Data from ${ageMin}m ago`);
+    }, 1600);
+    return;
+  }
+
+  // PWA: First visit — show geo prompt instead of auto-requesting
+  if (!hasDecided) {
+    setTimeout(() => {
+      showApp();
+      showSearchPrompt(); // show search while prompt is visible
+      showGeoPromptIfNeeded();
+    }, 1600);
+    // Auto-refresh setup
+    setupAutoRefresh();
+    return;
+  }
+
+  // Returning visit — try geolocation silently
+  let geoOk = false;
+  try {
+    await new Promise((res, rej) => {
+      if(!navigator.geolocation) { rej(); return; }
+      navigator.geolocation.getCurrentPosition(async pos => {
+        try {
+          const {latitude:lat, longitude:lon} = pos.coords;
+          curLat=lat; curLon=lon;
+          setStatus('Finding your location…', true);
+          const name = await reverseGeo(lat, lon);
+          activePillName = name;
+          const data = await fetchW(lat, lon, name);
+          weatherData = data;
+          setTimeout(() => { showApp(); render(data); }, 1600);
+          geoOk = true; res();
+        } catch(e) { rej(e); }
+      }, rej, {timeout:8000, maximumAge:60000});
+    });
+  } catch(_) {}
+
+  if (!geoOk) {
+    // PWA: Try last cached location before showing blank search
+    if (cached) {
+      setTimeout(() => {
+        showApp();
+        weatherData = cached.data;
+        render(cached.data);
+        // Try to refresh in background
+        const cLat = cached.data.latitude, cLon = cached.data.longitude;
+        fetchW(cLat, cLon, cached.data.locationName)
+          .then(d => { weatherData=d; render(d); }).catch(()=>{});
+      }, 1600);
+    } else {
+      setTimeout(() => { showApp(); showSearchPrompt(); }, 1600);
+    }
+  }
+
+  setupAutoRefresh();
+}
+
+// PWA: Auto-refresh every 10 min with sync indicator
+function setupAutoRefresh() {
+  setInterval(async () => {
+    if (!curLat || !weatherData) return;
+    setStatus('Syncing…', true);
+    try {
+      const d = await fetchW(curLat, curLon, weatherData.locationName);
+      weatherData = d;
+      render(d);
+    } catch(_) {
+      setStatus('Sync failed — offline?');
+    }
+  }, 600000);
+}
+
+init();
+</script>
+</body>
+</html>
